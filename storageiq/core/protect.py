@@ -105,6 +105,20 @@ def _under(path: str, prefix: str) -> bool:
     return path == prefix or path.startswith(prefix.rstrip("/") + "/")
 
 
+def _normalise(path: str) -> str:
+    """Strip the /private prefix Darwin puts in front of /etc, /var and /tmp.
+
+    Without this the deny-list is bypassable on macOS: realpath("/etc/hosts")
+    returns "/private/etc/hosts", which matches no entry, so a symlink pointing
+    at a system file resolved to something the guard happily allowed. Linux is
+    unaffected - /etc is a real directory there - which is exactly why it went
+    unnoticed until a test asserted it.
+    """
+    if path.startswith("/private/"):
+        return path[len("/private"):]
+    return path
+
+
 class Guard:
     """Decides whether a path may be acted on. Constructed once per batch.
 
@@ -142,7 +156,7 @@ class Guard:
         # /etc must not be a way to smuggle a system path past the deny-list.
         real = os.path.realpath(p)
 
-        for candidate in (p, real):
+        for candidate in (p, real, _normalise(p), _normalise(real)):
             for prefix in SYSTEM_PREFIXES:
                 if _under(candidate, prefix):
                     return Verdict(raw, "deny", f"system path owned by the OS or a package manager ({prefix})")

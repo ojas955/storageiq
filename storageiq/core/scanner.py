@@ -97,6 +97,22 @@ class WalkStats:
     crossed_mounts: int = 0
     errors: list[str] = field(default_factory=list)
 
+    @property
+    def blocks_unreliable(self) -> bool:
+        """True when the filesystem appears not to report st_blocks at all.
+
+        Decided from the whole walk: a tree containing real bytes whose files
+        all report zero allocated blocks means the field is not implemented
+        here, whereas a handful of zero-block files among many is just sparse
+        files behaving normally.
+        """
+        return self.apparent_bytes > 0 and self.allocated_bytes == 0
+
+    @property
+    def effective_bytes(self) -> int:
+        """The figure to report as occupied space, given the above."""
+        return self.apparent_bytes if self.blocks_unreliable else self.allocated_bytes
+
     def note_error(self, message: str) -> None:
         # Cap the list: a scan of an unreadable tree can generate one error per
         # directory, and a 40k-entry list in the scan record helps nobody.
@@ -198,12 +214,21 @@ def walk(
                 continue
 
             # st_blocks is in 512-byte units by POSIX definition, regardless of
-            # the filesystem's own block size. Some exotic filesystems report 0
-            # here; fall back to the apparent size rather than claiming a file
-            # occupies nothing.
+            # the filesystem's own block size, and it is taken at face value.
+            #
+            # An earlier version substituted st_size whenever st_blocks was 0,
+            # on the theory that some filesystem somewhere might not report it.
+            # That is exactly backwards: a fully sparse file reports 0 blocks
+            # *correctly*, and so does a small file stored inline in its inode
+            # on ext4 or btrfs. The fallback turned the one case this field
+            # exists to expose - a 50 GB disk image occupying almost nothing -
+            # into a 50 GB reclaim estimate that would never materialise.
+            #
+            # Whether st_blocks is meaningful at all is a property of the
+            # filesystem, not of one file, so it is decided once per walk from
+            # the totals (see WalkStats.blocks_unreliable) instead of guessed
+            # per entry.
             alloc = int(getattr(info, "st_blocks", 0) or 0) * 512
-            if alloc == 0 and info.st_size > 0:
-                alloc = info.st_size
 
             st.files += 1
             st.apparent_bytes += info.st_size
