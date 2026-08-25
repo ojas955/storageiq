@@ -149,14 +149,21 @@ def profile(features: FeatureSet, k_range: tuple[int, int] = (3, 6),
         ))
 
     # Two centroids can land in the same quadrant and get the same name. Rather
-    # than pretend they are one group, disambiguate by their dominant category
-    # so the user can still tell them apart.
-    seen: dict[str, int] = {}
-    for c in clusters:
-        seen[c.name] = seen.get(c.name, 0) + 1
-    for c in clusters:
-        if seen[c.name] > 1:
-            c.name = f"{c.name} - {c.dominant_category}"
+    # than pretend they are one group, disambiguate - first by dominant
+    # category, and then, if that still collides (two clusters of small active
+    # images really can both exist, split on some other feature), by median
+    # size. Leaving two identically-named rows on the dashboard is the failure
+    # to avoid: the user cannot tell which one the numbers belong to.
+    def _dedupe(key) -> None:
+        counts: dict[str, int] = {}
+        for cluster_item in clusters:
+            counts[cluster_item.name] = counts.get(cluster_item.name, 0) + 1
+        for cluster_item in clusters:
+            if counts[cluster_item.name] > 1:
+                cluster_item.name = key(cluster_item)
+
+    _dedupe(lambda c: f"{c.name} - {c.dominant_category}")
+    _dedupe(lambda c: f"{c.name} ({human_bytes(c.median_size)} typical)")
 
     clusters.sort(key=lambda c: -c.bytes)
     return clusters

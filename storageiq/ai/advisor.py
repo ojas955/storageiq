@@ -190,10 +190,11 @@ def rule_findings(conn, scan_id: int, *, forecast=None, anomalies=None,
         (scan_id,),
     ).fetchone()
     if near and near["groups"]:
+        plural = "s" if near["groups"] != 1 else ""
         findings.append(Finding(
             key="near-duplicates",
-            title=f"{near['groups']} sets of near-identical files",
-            body=(f"{near['n']} files across {near['groups']} sets are visually or textually "
+            title=f"{near['groups']} set{plural} of near-identical files",
+            body=(f"{near['n']} files across {near['groups']} set{plural} are visually or textually "
                   f"near-identical - photo bursts, re-encodes, document revisions - holding "
                   f"{human_bytes(near['bytes'] or 0)} between them. These are not byte-identical, "
                   f"so nothing is removed automatically; review them and keep the version you want."),
@@ -202,7 +203,18 @@ def rule_findings(conn, scan_id: int, *, forecast=None, anomalies=None,
         ))
 
     # -- what the forecast implies
-    if forecast is not None and forecast.days_until_full is not None:
+    if forecast is not None and getattr(forecast, "already_over", False):
+        findings.append(Finding(
+            key="forecast",
+            title=f"Already past {int(forecast.threshold * 100)}% capacity",
+            body=(f"The volume is growing at {human_bytes(forecast.growth_per_month)} per month "
+                  f"({forecast.model} model on {forecast.source} history, {forecast.confidence} "
+                  f"confidence). There is no deadline left to plan against - the threshold has "
+                  f"already been crossed, so this is a reclaim-now situation."),
+            bytes=0, priority="critical", action="review",
+            payload={"confidence": forecast.confidence},
+        ))
+    elif forecast is not None and forecast.days_until_full is not None:
         days = int(forecast.days_until_full)
         priority = "critical" if days < 30 else "high" if days < 120 else "medium"
         findings.append(Finding(

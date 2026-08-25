@@ -94,11 +94,20 @@ class Forecast:
     growth_per_day: int
     growth_per_month: int
     confidence: str
+    already_over: bool = False
     points: list[dict] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)
     note: str = ""
 
     def summary(self) -> str:
+        if self.already_over:
+            # "0 days until 90% full" is technically true and reads as a
+            # countdown that just expired, when the actual situation is that the
+            # threshold was passed some time ago. Different state, different
+            # sentence - there is no deadline left to report.
+            over = self.current_used - int(self.capacity * self.threshold)
+            return (f"already past {int(self.threshold * 100)}% by {human_bytes(over)}; "
+                    f"growing {human_bytes(self.growth_per_month)}/month")
         if self.days_until_full is None:
             return f"growing {human_bytes(self.growth_per_month)}/month; no capacity date in range"
         return (f"{human_bytes(self.growth_per_month)}/month - "
@@ -363,6 +372,7 @@ def project(
 
     last_day = float(series.days[-1])
     target = capacity * threshold + freed_bytes
+    already_over = bool(capacity and current_used >= capacity * threshold and freed_bytes == 0)
 
     raw_days = _days_to_target(model, series, target)
     capped = min(raw_days, MAX_REPORTED_DAYS) if raw_days is not None else None
@@ -416,6 +426,7 @@ def project(
         growth_per_day=int(model.slope_per_day),
         growth_per_month=int(model.slope_per_day * 30.44),
         confidence=confidence,
+        already_over=already_over,
         points=points,
         history=history,
         note=series.note,
