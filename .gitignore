@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime state (databases, quarantine, archives, logs)
+*.db
+*.db-wal
+*.db-shm
+.storageiq/
+storageiq-demo/
+*.log
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store

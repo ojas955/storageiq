@@ -1,0 +1,17 @@
+# Runtime -----------------------------------------------------------------
+fastapi>=0.110          # HTTP API; also serves the zero-build dashboard
+uvicorn>=0.27           # ASGI server
+numpy>=1.24             # feature matrices for the ML layer
+scikit-learn>=1.3       # regression, IsolationForest, KMeans, GradientBoosting
+httpx>=0.27             # talks to a *local* Ollama over loopback only
+rich>=13.0              # CLI tables, progress, colour
+
+# Storage is stdlib sqlite3 on purpose - no ORM, no migration tool, and the
+# database is a single file the user can inspect with `sqlite3`.
+
+# Optional ----------------------------------------------------------------
+# Pillow      -> perceptual hashing for near-duplicate images (degrades to
+#                "exact duplicates only" when absent)
+
+# Tests -------------------------------------------------------------------
+pytest>=8.0
