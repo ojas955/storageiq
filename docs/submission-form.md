@@ -279,7 +279,42 @@ https://github.com/<your-account>/storageiq
 
 ---
 
-## Demo Video (optional) — suggested walkthrough
+## Demo Video
+
+A 2:00 video is committed at `docs/storageiq-demo.mp4` (3.9 MB, 1280x720, H.264).
+
+**Upload it to YouTube yourself and set visibility to "Unlisted"**, then paste
+the link into the form — the portal asks for a URL, not a file.
+
+Suggested title and description:
+
+```
+StorageIQ — AI-Powered Intelligent Storage Optimizer for Linux (C-DAC Hackathon)
+```
+
+```
+StorageIQ analyses file usage, finds duplicate and near-duplicate files,
+forecasts when a volume will fill, and recommends cleanup and archiving —
+built around Linux kernel interfaces rather than on top of a portable file walk.
+
+Recorded inside a Linux container. Every line of terminal output is real.
+
+00:00  Title
+00:05  storageiq doctor — /proc/mounts, relatime detected as a confidence weight
+00:14  storageiq scan — metadata-only walk, duplicates, dormancy, capacity deadline
+00:33  storageiq ask — natural language, parsed locally with no model required
+00:43  storageiq caches — APT and pip caches, each with its correct command
+00:52  storageiq plan / clean — staged is not freed, and the report says so
+01:08  Dashboard — ticking a cleanup moves the 90% capacity deadline by 141 days
+01:45  Natural-language query against the live scan
+01:55  Close
+
+Team: Ojas Bayas, Sakshi Doifode. MIT licensed.
+```
+
+---
+
+## Demo Video — what the recording shows
 
 1. `storageiq doctor` — mounts, atime policy per mount, reflink capability,
    whether a local model was found. Point out a `relatime` mount and its 0.75
