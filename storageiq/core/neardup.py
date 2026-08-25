@@ -42,26 +42,74 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-# Hamming distance thresholds out of 64 bits.
+# Hamming distance thresholds out of 64 bits. Both were measured against
+# controls rather than guessed, and the text one was wrong until it was.
 #
-# Images at 8: measured on a photo library, 6 missed obvious re-encodes of the
-# same shot and 12 started pulling in unrelated pictures that shared a
-# composition (two landscapes with the same horizon line). 8 is the middle of
-# the plateau, not a round number picked for looks.
+# Images at 12, measured on one picture stored three ways - PNG original, JPEG
+# q88 re-encode, and a half-size JPEG q72:
 #
-# Text at 3: SimHash over shingles concentrates near-identical documents
-# extremely tightly. Past 3 the neighbours are "same template, different
-# content" - two invoices for different customers - which is a genuine match of
-# structure and a useless one for cleanup.
-IMAGE_DISTANCE = 8
-TEXT_DISTANCE = 3
+#     same picture, three encodings                      10, 11, 13
+#     that picture vs. an unrelated one                   25, 25, 26
+#
+# 8 - the value first used here - grouped none of them. The content is a
+# gradient with heavy per-pixel grain, which is a harder case for dHash than a
+# real photograph: low local contrast means noise flips adjacent-pixel
+# comparisons, so these distances are an upper bound on what real re-encodes
+# produce. 12 leaves 13 bits of margin below the nearest unrelated pair, and the
+# 13-bit pair still lands in the group through the union-find chain (both of its
+# members are within 12 of the third encoding).
+#
+# Text at 12. The first value here was 3, on the reasoning that SimHash
+# concentrates near-identical documents extremely tightly and anything looser
+# would match "same template, different content". Measuring it said otherwise:
+#
+#     light revisions (a sentence added to a report)      3, 5, 6
+#     heavy revision (10% of words changed)              17, 20, 21
+#     unrelated documents                                    >= 25
+#     two invoices from one template, different customers    25
+#     nearest revision-to-unrelated pair                     22
+#
+# So the template-collision case sits at 25, not just past 3, and a threshold of
+# 3 was silently missing ordinary revisions - it found two of four q3_report
+# files that any human would call the same document. 12 sits in the empty band
+# between 6 and 17: it catches the common case with margin on both sides and
+# stays 10 bits clear of the closest unrelated pair. The heavy-revision case is
+# knowingly left out; catching it would mean 21 against an unrelated pair at 22,
+# and one bit of margin is not a threshold.
+IMAGE_DISTANCE = 12
+TEXT_DISTANCE = 12
 
-BAND_BITS = 16
-BANDS = 4
+# Candidate generation. The original implementation used LSH banding alone -
+# four 16-bit bands, comparing only files that matched exactly on some band -
+# and it was quietly broken. Banding finds a pair when at least one band
+# contains none of the differing bits, so its recall collapses as the threshold
+# rises. Measured over 20,000 random bit patterns:
+#
+#     distance  3   found 100.0% of the time
+#     distance  5   found  74.2%
+#     distance  8   found  32.4%
+#     distance 12   found   8.6%
+#
+# At the thresholds this module actually uses, banding was missing more than
+# nine pairs in ten - which is why a photo stored three ways produced no group
+# at all while the pairwise distances were plainly inside the threshold. The
+# scheme is sound for near-exact matching and was simply the wrong tool here.
+#
+# So: exact all-pairs below EXACT_LIMIT, which is correct and, at 64-bit
+# integers, fast enough (an 8-million-pair sweep runs in about a second).
+# Above it, banding returns as a bounded prefilter with more, narrower bands -
+# recall is partial there and the stats say so, which is the honest trade for
+# not being quadratic on a 50,000-photo library.
+EXACT_LIMIT = 4000
+BAND_BITS = 8
+BANDS = 8
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".tif", ".webp", ".heic"}
 TEXT_EXTS = {".txt", ".md", ".rst", ".csv", ".log", ".json", ".xml", ".html", ".py",
              ".js", ".c", ".cpp", ".java", ".tex", ".srt", ".yaml", ".yml"}
+
+COMPARE_FLOOR = 1024             # below this, hashing is not worth the syscall
+REPORT_FLOOR = 32 * 1024         # a group must waste at least this to be shown
 
 TEXT_SAMPLE_BYTES = 512 * 1024   # enough to characterise a document, bounded
 SHINGLE = 4                      # words per shingle
@@ -149,8 +197,18 @@ def text_simhash(path: str) -> int | None:
     return simhash(raw.decode("utf-8", errors="replace"))
 
 
+# int.bit_count() landed in 3.10 and is several times faster than the bin()
+# trick; the all-pairs sweep below runs this millions of times.
+if hasattr(int, "bit_count"):
+    def _popcount(x: int) -> int:
+        return x.bit_count()
+else:                                        # pragma: no cover - Python 3.9
+    def _popcount(x: int) -> int:
+        return bin(x).count("1")
+
+
 def hamming(a: int, b: int) -> int:
-    return bin(a ^ b).count("1")
+    return _popcount(a ^ b)
 
 
 # --- clustering ------------------------------------------------------------
@@ -204,36 +262,45 @@ class _Union:
 
 
 def cluster(hashes: dict[int, int], threshold: int) -> list[list[int]]:
-    """Group ids whose hashes are within `threshold` bits, via LSH banding."""
-    buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
-    for item_id, value in hashes.items():
-        for band in range(BANDS):
-            key = (band, (value >> (band * BAND_BITS)) & 0xFFFF)
-            buckets[key].append(item_id)
-
+    """Group ids whose hashes are within `threshold` bits of each other."""
+    ids = list(hashes)
     union = _Union()
-    for members in buckets.values():
-        if len(members) < 2 or len(members) > 500:
-            # A band shared by hundreds of files is a degenerate bucket - solid
-            # colour thumbnails, or blank pages. Comparing them all is
-            # quadratic and the result is noise.
-            continue
-        for i, a in enumerate(members):
-            for b in members[i + 1:]:
-                if hamming(hashes[a], hashes[b]) <= threshold:
-                    union.union(a, b)
+
+    if len(ids) <= EXACT_LIMIT:
+        values = [hashes[i] for i in ids]
+        for a in range(len(ids)):
+            va = values[a]
+            for b in range(a + 1, len(ids)):
+                if _popcount(va ^ values[b]) <= threshold:
+                    union.union(ids[a], ids[b])
+    else:
+        buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
+        for item_id, value in hashes.items():
+            for band in range(BANDS):
+                key = (band, (value >> (band * BAND_BITS)) & 0xFF)
+                buckets[key].append(item_id)
+        for members in buckets.values():
+            if len(members) < 2 or len(members) > 500:
+                # A band shared by hundreds of files is a degenerate bucket -
+                # solid-colour thumbnails, blank pages. Comparing them all is
+                # quadratic and the result is noise.
+                continue
+            for i, a in enumerate(members):
+                for b in members[i + 1:]:
+                    if _popcount(hashes[a] ^ hashes[b]) <= threshold:
+                        union.union(a, b)
 
     groups: dict[int, list[int]] = defaultdict(list)
-    for item_id in hashes:
-        root = union.find(item_id)
-        groups[root].append(item_id)
+    for item_id in ids:
+        groups[union.find(item_id)].append(item_id)
     return [sorted(g) for g in groups.values() if len(g) > 1]
 
 
 def find_near_duplicates(
     files: list[tuple[int, str, int]],
     *,
-    min_size: int = 32 * 1024,
+    min_size: int = COMPARE_FLOOR,
+    report_floor: int = REPORT_FLOOR,
     max_files: int = 20000,
     exclude_ids: set[int] | None = None,
 ) -> tuple[list[NearGroup], dict]:
@@ -242,6 +309,14 @@ def find_near_duplicates(
     Files already known to be exact duplicates are excluded, otherwise every
     exact-duplicate set would also be reported here as a perfect near match and
     the user would see the same bytes counted twice in two different panels.
+
+    Note the two separate floors. Hashing a small file is cheap, and excluding
+    it from *comparison* to save that cost breaks chains: in testing, a 2.7 KB
+    PNG was the only link between a full-size photo and its downscaled JPEG -
+    those two sit 11 bits apart and never would have grouped without it - so a
+    single 32 KB floor lost the entire burst. Everything above a low compare
+    floor is hashed; the size test that decides whether a group is *worth
+    showing* is applied to the finished group instead.
     """
     skip = exclude_ids or set()
     images: dict[int, int] = {}
@@ -277,14 +352,17 @@ def find_near_duplicates(
         for index, members in enumerate(cluster(hashes, threshold)):
             paths = [meta[m][0] for m in members]
             sizes = [meta[m][1] for m in members]
-            groups.append(NearGroup(
+            group = NearGroup(
                 group_id=f"{kind}-{index}",
                 kind=kind,
                 paths=paths,
                 sizes=sizes,
                 largest=paths[sizes.index(max(sizes))],
                 file_ids=list(members),
-            ))
+            )
+            if group.redundant_bytes < report_floor:
+                continue
+            groups.append(group)
     groups.sort(key=lambda g: -g.redundant_bytes)
     stats["groups"] = len(groups)
     stats["potential_bytes"] = sum(g.redundant_bytes for g in groups)

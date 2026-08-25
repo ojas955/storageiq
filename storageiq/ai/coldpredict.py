@@ -174,8 +174,16 @@ def train_and_score(
     for row in all_rows:
         ctime = float(row["ctime"] or 0.0)
         mtime = float(row["mtime"] or 0.0)
-        # Must have existed at T0...
-        if not ctime or ctime > t0:
+        # Must have existed at T0. ctime on Linux is inode-change time, not
+        # birth time, so a chmod or a restore moves it forward and makes a
+        # genuinely old file look new. Where mtime is older, it is the better
+        # lower bound: content written two years ago certainly existed 90 days
+        # ago. Taking the earlier of the two keeps files a ctime-only test
+        # would have discarded - on a freshly restored home directory, that
+        # test discards everything and the model never trains.
+        stamps = [t for t in (ctime, mtime) if t > 0]
+        existed_at = min(stamps) if stamps else 0.0
+        if not existed_at or existed_at > t0:
             continue
         # ...and must not have been written during the window, or its features
         # at T0 are unknowable and its label is baked into them.
@@ -191,12 +199,16 @@ def train_and_score(
     minority = min(positives, len(y) - positives) / max(1, len(y))
 
     if len(training_rows) < MIN_TRAINING_ROWS or minority < MIN_MINORITY_FRACTION:
-        return {}, ColdModel(
-            method="heuristic",
-            trained_on=len(training_rows),
-            note=(f"{len(training_rows)} usable examples, "
-                  f"{minority:.1%} minority class - not enough signal to fit"),
-        )
+        # Name the binding constraint. Reporting both numbers in one sentence
+        # made a row-count refusal read as a class-balance problem, which sent
+        # a debugging session after the wrong thing.
+        if len(training_rows) < MIN_TRAINING_ROWS:
+            reason = (f"only {len(training_rows)} files existed 90 days ago and were not "
+                      f"modified since; {MIN_TRAINING_ROWS} are needed to fit")
+        else:
+            reason = (f"{minority:.1%} of {len(training_rows)} examples are in the minority "
+                      f"class - too one-sided to learn from")
+        return {}, ColdModel(method="heuristic", trained_on=len(training_rows), note=reason)
 
     try:
         from sklearn.ensemble import HistGradientBoostingClassifier
