@@ -57,7 +57,12 @@ SYSTEM_PROMPT = (
 # A rewrite is only attempted for findings that are already a real explanation.
 # Below this length the rule engine's text is a curated fragment, and a small
 # model handed a fragment fills the gap by inventing context - see polish().
-MIN_BODY_FOR_REWRITE = 140
+#
+# 120 separates the two populations with room on both sides: the curated
+# one-liners this must exclude run 45-50 characters ("Downloaded checkpoints.",
+# "Re-downloaded on the next build - can be slow."), while the rule engine's
+# own two-sentence explanations run around 140.
+MIN_BODY_FOR_REWRITE = 120
 
 
 @dataclass

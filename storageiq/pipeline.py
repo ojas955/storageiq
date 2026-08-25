@@ -123,11 +123,12 @@ def run_scan(
                    dir_count=walk_stats.dirs,
                    apparent_bytes=walk_stats.apparent_bytes,
                    allocated_bytes=walk_stats.allocated_bytes,
-                   total_bytes=walk_stats.allocated_bytes)
+                   total_bytes=walk_stats.effective_bytes)
         result.stats["walk"] = {
             "files": walk_stats.files, "dirs": walk_stats.dirs,
             "apparent_bytes": walk_stats.apparent_bytes,
             "allocated_bytes": walk_stats.allocated_bytes,
+            "blocks_unreliable": walk_stats.blocks_unreliable,
             "symlinks": walk_stats.symlinks,
             "permission_errors": walk_stats.permission_errors,
             "crossed_mounts": walk_stats.crossed_mounts,
