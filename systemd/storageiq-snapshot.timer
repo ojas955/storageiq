@@ -1,0 +1,13 @@
+[Unit]
+Description=Daily StorageIQ capacity snapshot
+
+[Timer]
+OnCalendar=daily
+# Without this, a machine that is asleep at the scheduled time simply skips the
+# reading, and the forecast quietly develops gaps exactly on the days a laptop
+# was not in use.
+Persistent=true
+RandomizedDelaySec=30m
+
+[Install]
+WantedBy=timers.target

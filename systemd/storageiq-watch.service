@@ -1,0 +1,18 @@
+[Unit]
+Description=StorageIQ access telemetry (inotify)
+Documentation=https://github.com/ojasbayas/storageiq
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env python3 -m storageiq.cli agent --watch --path %h
+Restart=on-failure
+RestartSec=30
+Nice=10
+# Watching is idle almost all the time; keep it out of the way of real work.
+IOSchedulingClass=idle
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=%h/.local/state/storageiq
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=StorageIQ capacity snapshot
+Documentation=https://github.com/ojasbayas/storageiq
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env python3 -m storageiq.cli agent
+# The agent only reads statvfs and writes to the user's own state directory.
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=%h/.local/state/storageiq
