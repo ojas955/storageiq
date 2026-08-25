@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StorageIQ</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>&#128190;</text></svg>">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 24 24" aria-hidden="true">
+      <ellipse cx="12" cy="6" rx="8" ry="3"></ellipse>
+      <path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"></path>
+      <path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path>
+    </svg>
+    <div>
+      <strong>StorageIQ</strong>
+      <span class="tagline">AI storage optimizer for Linux</span>
+    </div>
+  </div>
+  <div class="scanbar">
+    <input id="root" type="text" value="~" spellcheck="false" aria-label="Directory to scan">
+    <button id="scan" class="primary">Scan</button>
+    <button id="cancel" class="ghost" hidden>Cancel</button>
+  </div>
+  <div id="envchips" class="chips"></div>
+</header>
+
+<div id="progress" class="progress" hidden>
+  <div class="bar"><span id="progressfill"></span></div>
+  <div id="progresstext" class="muted">starting…</div>
+</div>
+
+<main id="app" hidden>
+  <section class="grid hero">
+    <article class="card gauge-card">
+      <h2>Capacity</h2>
+      <div class="gauge-wrap"><svg id="gauge" viewBox="0 0 200 200"></svg></div>
+      <dl id="capacity-detail" class="kv"></dl>
+    </article>
+
+    <article class="card">
+      <h2>Forecast</h2>
+      <div id="forecast-headline" class="headline"></div>
+      <p id="forecast-note" class="muted small"></p>
+      <div id="forecast-chips" class="chips"></div>
+      <div id="sim-result" class="sim" hidden></div>
+    </article>
+
+    <article class="card">
+      <h2>Identified</h2>
+      <div id="reclaim-headline" class="headline"></div>
+      <ul id="reclaim-breakdown" class="breakdown"></ul>
+    </article>
+  </section>
+
+  <section class="card wide">
+    <div class="card-head">
+      <h2>Projected usage</h2>
+      <span class="muted small" id="forecast-source"></span>
+    </div>
+    <svg id="forecast-chart" viewBox="0 0 900 300" preserveAspectRatio="none"></svg>
+    <div class="legend">
+      <span><i class="swatch measured"></i>measured</span>
+      <span><i class="swatch projected"></i>projected</span>
+      <span><i class="swatch band"></i>95% band</span>
+      <span><i class="swatch simulated"></i>after selected cleanup</span>
+      <span><i class="swatch threshold"></i>90% capacity</span>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <div class="card-head">
+      <h2>Recommendations</h2>
+      <span class="muted small">tick items to see what they buy you</span>
+    </div>
+    <ul id="recommendations" class="recs"></ul>
+  </section>
+
+  <section class="grid two">
+    <article class="card">
+      <h2>Where the space is</h2>
+      <div id="categories" class="bars"></div>
+    </article>
+    <article class="card">
+      <h2>Where the growth came from</h2>
+      <svg id="growth-chart" viewBox="0 0 460 220"></svg>
+      <ul id="anomalies" class="anomalies"></ul>
+    </article>
+  </section>
+
+  <section class="card wide">
+    <div class="card-head">
+      <h2>Ask about your disk</h2>
+      <span class="muted small">plain English — parsed locally, no data leaves the machine</span>
+    </div>
+    <form id="askform" class="askbar">
+      <input id="question" type="text" spellcheck="false"
+             placeholder="big videos I haven't watched in a year"
+             aria-label="Ask a question about your files">
+      <button class="primary" type="submit">Ask</button>
+    </form>
+    <div id="ask-interpretation" class="interpretation" hidden></div>
+    <div id="ask-results"></div>
+  </section>
+
+  <section class="grid two">
+    <article class="card">
+      <div class="card-head"><h2>Exact duplicates</h2><span id="dup-total" class="muted small"></span></div>
+      <div id="duplicates"></div>
+    </article>
+    <article class="card">
+      <div class="card-head"><h2>Near-identical</h2><span class="muted small">review only — not byte-identical</span></div>
+      <div id="neardups"></div>
+    </article>
+  </section>
+
+  <section class="card wide">
+    <div class="card-head">
+      <h2>OS &amp; package caches</h2>
+      <span class="muted small">what a file walk cannot find</span>
+    </div>
+    <div id="caches"></div>
+  </section>
+
+  <section class="card wide">
+    <div class="card-head">
+      <h2>Cleanup</h2>
+      <span class="muted small">nothing is deleted — files go to the desktop trash, reversibly</span>
+    </div>
+    <div class="planbar">
+      <button id="plan" class="primary">Build a plan</button>
+      <label><input type="checkbox" id="inc-dupes" checked> duplicates</label>
+      <label><input type="checkbox" id="inc-stale" checked> dormant files</label>
+    </div>
+    <div id="plan-result"></div>
+    <div id="batches"></div>
+  </section>
+</main>
+
+<div id="empty" class="empty">
+  <h1>Nothing scanned yet</h1>
+  <p class="muted">Point it at a directory above and press Scan.
+     Everything runs locally — no account, no upload, no network calls.</p>
+</div>
+
+<footer class="footer">
+  <span>StorageIQ · local-only · <a href="/docs">API docs</a></span>
+  <span id="footer-env" class="muted"></span>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

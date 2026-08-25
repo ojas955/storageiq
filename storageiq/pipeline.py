@@ -48,7 +48,8 @@ class ScanOptions:
     min_dup_size: int = 64 * 1024
     workers: int = 8
     near_duplicates: bool = True
-    use_llm: bool = True
+    use_llm: bool = True            # local model reachable for natural-language queries
+    llm_rewrite: bool = False       # let it restate findings; off by default, see advisor
     detect_os_caches: bool = True
 
     def as_json(self) -> str:
@@ -227,7 +228,7 @@ def run_scan(
                 anomalies=growth.get("anomalies", []),
                 cache_findings=cache_findings,
                 environment=environment, llm=llm,
-                use_llm=options.use_llm,
+                use_llm=options.llm_rewrite,
             ),
         ) or []
         result.stats["recommendations"] = len(findings)

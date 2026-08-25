@@ -48,11 +48,16 @@ REWRITE_SCHEMA = {
 
 SYSTEM_PROMPT = (
     "You are a Linux storage assistant. You will be given one finding about a "
-    "user's disk. Rewrite the explanation in at most two sentences of plain "
-    "English, addressed to the user. Keep every number exactly as given. Do not "
-    "invent figures, do not add findings, do not mention anything not present in "
-    "the input."
+    "user's disk. Restate it in at most two sentences of plain English, "
+    "addressed to the user. Keep every number exactly as given. Describe only "
+    "the situation - do not say what the user should do, do not name files, and "
+    "do not mention anything not present in the input."
 )
+
+# A rewrite is only attempted for findings that are already a real explanation.
+# Below this length the rule engine's text is a curated fragment, and a small
+# model handed a fragment fills the gap by inventing context - see polish().
+MIN_BODY_FOR_REWRITE = 140
 
 
 @dataclass
@@ -288,25 +293,54 @@ def passes_quality_gate(original: str, rewrite: str, title: str) -> tuple[bool, 
     return True, ""
 
 
+def eligible_for_rewrite(finding: Finding) -> bool:
+    """Whether this finding's text is safe to hand to a model at all.
+
+    Two exclusions, both learned from reading real output rather than reasoned
+    about in advance:
+
+    **Findings carrying a command are never rewritten.** Their bodies are
+    curated one-liners - "Large on Android projects; regenerated on build." -
+    and a 3B model asked to expand a sentence fragment invents the missing
+    context. That exact input produced "you have a large file called Large on
+    your Android projects", turning an adjective into a filename. Nothing is
+    gained by rephrasing a line a human already wrote to be short.
+
+    **Short bodies are never rewritten**, for the same reason at the general
+    case: the less context the model has, the more it manufactures.
+    """
+    return not finding.command and len(finding.body) >= MIN_BODY_FOR_REWRITE
+
+
 def polish(findings: list[Finding], llm) -> list[Finding]:
-    """Ask the local model to rewrite each finding's body. One at a time.
+    """Ask the local model to restate eligible findings. One at a time.
 
     One finding per request, deliberately. Given several at once, a small model
     blends them - describing the "unused for a year" finding using the installer
     finding's contents. With one finding in context there is nothing to blend it
     with.
+
+    The prompt no longer includes the finding's action, and the system prompt
+    forbids saying what to do. Given "action: trash" alongside a duplicate
+    finding, the model wrote "we recommend deleting one copy" for a group of
+    four where three are redundant - an instruction that is simply wrong, and
+    one the numeric gate cannot see because every figure in it was correct.
+    Restating a situation is a task this size of model does reliably;
+    reasoning about which copies to remove is not, and it does not need to,
+    because the plan already knows.
     """
     if llm is None or not llm.available:
         return findings
 
     for finding in findings:
+        if not eligible_for_rewrite(finding):
+            continue
         # The title is withheld from the prompt: given it, the model copies it
         # into the advice field instead of rewriting the explanation.
         prompt = (
             f"Finding about the user's disk:\n{finding.body}\n\n"
-            f"Suggested action: {finding.action}\n\n"
-            "Rewrite the finding for the user in at most two sentences. "
-            "Reuse every number exactly."
+            "Restate this for the user in at most two sentences. "
+            "Reuse every number exactly. Describe the situation only."
         )
         response = llm.generate_json(prompt, REWRITE_SCHEMA, system=SYSTEM_PROMPT)
         if not response or "advice" not in response:
@@ -322,7 +356,7 @@ def polish(findings: list[Finding], llm) -> list[Finding]:
 
 def generate(conn, scan_id: int, *, forecast=None, anomalies=None,
              cache_findings=None, environment=None, llm=None,
-             use_llm: bool = True) -> list[Finding]:
+             use_llm: bool = False) -> list[Finding]:
     """Build, optionally polish, and store the recommendations for a scan."""
     from ..db import transaction
 

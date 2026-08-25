@@ -101,6 +101,7 @@ def cmd_scan(args, settings: Settings, out: Out) -> int:
         workers=args.workers or settings.hash_workers,
         near_duplicates=not args.no_similarity,
         use_llm=not args.no_llm,
+        llm_rewrite=args.llm_rewrite,
         detect_os_caches=not args.no_caches,
     )
 
@@ -428,7 +429,9 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--min-dup-size", type=int, help="smallest file considered for duplicates")
     scan.add_argument("--workers", type=int, help="hashing threads (auto-clamped for spinning disks)")
     scan.add_argument("--no-similarity", action="store_true", help="skip near-duplicate detection")
-    scan.add_argument("--no-llm", action="store_true", help="skip the local model rewrite layer")
+    scan.add_argument("--no-llm", action="store_true", help="do not contact the local model at all")
+    scan.add_argument("--llm-rewrite", action="store_true",
+                      help="let the local model restate findings (off by default: see advisor.polish)")
     scan.add_argument("--no-caches", action="store_true", help="skip OS cache detection")
     scan.add_argument("--quiet", action="store_true")
     scan.set_defaults(func=cmd_scan)
